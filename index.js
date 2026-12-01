@@ -838,6 +838,32 @@ app.post('/api/payment/webhook-simulation', express.urlencoded({ extended: true 
   }
 });
 
+
+// ==========================================
+// 📩 БЛОК ОБРАТНОЙ СВЯЗИ (СЛУЖБА ПОДДЕРЖКИ САЙТА)
+// ==========================================
+app.post('/api/support', async (req, res) => {
+  try {
+    const { name, contact, message } = req.body;
+    if (!name || !contact || !message) {
+      return res.status(400).json({ success: false, error: 'Заповніть усі поля' });
+    }
+
+    await pool.query(
+      'INSERT INTO support_tickets (name, contact, message) VALUES ($1, $2, $3)',
+      [name.trim(), contact.trim(), message.trim()]
+    );
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('Support route error:', err.message);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+
+
+
 // ==========================================
 // 🟢 ДОБАВЛЕНО: ПУЛЕНЕПРОБИВАЕМОЕ РУЧНОЕ СНЯТИЕ МАРШРУТА ВОДИТЕЛЕМ/ПАССАЖИРОМ
 // ==========================================
@@ -926,25 +952,3 @@ server.on('error', (err) => {
 });
 
 
-app.post('/api/support', express.json(), async (req, res) => {
-  try {
-    const { name, contact, message } = req.body;
-    if (!name || !contact || !message) {
-      return res.status(400).json({ success: false, error: 'Заповніть усі поля' });
-    }
-
-    const { error } = await supabase
-      .from('support_tickets')
-      .insert([{ name, contact, message }]);
-
-    if (error) {
-      console.error('Supabase support insert error:', error);
-      return res.status(500).json({ success: false });
-    }
-
-    return res.json({ success: true });
-  } catch (err) {
-    console.error('Support route error:', err);
-    return res.status(500).json({ success: false });
-  }
-});
