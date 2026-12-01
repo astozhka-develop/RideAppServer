@@ -147,68 +147,30 @@
       </div>
     </div>
 
-    <!-- Форма обратной связи через FormSubmit.co -->
+        <!-- Форма обратной связи через FormSubmit.co -->
     <div class="card">
       <h2 style="font-size: 20px; margin-bottom: 16px;">Написати звернення</h2>
-      <form id="supportForm" action="https://formsubmit.co" method="POST">
+      <form action="https://formsubmit.co" method="POST">
         <input type="hidden" name="_subject" value="Нове звернення з сайту DIWAY" />
         <input type="hidden" name="_captcha" value="false" />
         <input type="hidden" name="_template" value="table" />
+        <input type="hidden" name="_next" value="https://diway.com.ua" />
 
         <div class="form-group">
           <label for="name">Ваше ім'я</label>
-          <input type="text" id="name" name="Ім'я" placeholder="Олександр" required />
+          <input type="text" id="name" name="name" placeholder="Олександр" required />
         </div>
         <div class="form-group">
           <label for="contact">Ваш Email або номер телефону для відповіді</label>
-          <input type="text" id="contact" name="Контакт" placeholder="name@example.com або +380..." required />
+          <input type="text" id="contact" name="contact" placeholder="name@example.com або +380..." required />
         </div>
         <div class="form-group">
           <label for="message">Повідомлення</label>
-          <textarea id="message" name="Повідомлення" rows="4" placeholder="Опишіть ваше запитання..." required></textarea>
+          <textarea id="message" name="message" rows="4" placeholder="Опишіть ваше запитання..." required></textarea>
         </div>
-        <button type="submit" id="submitBtn">Надіслати повідомлення</button>
-        <div id="successBox" class="success-msg">
-          Дякуємо! Ваше звернення надіслано. Ми відповімо вам найближчим часом на вказаний контакт.
-        </div>
+        <button type="submit">Надіслати повідомлення</button>
       </form>
     </div>
   </div>
-
-  <script>
-    const form = document.getElementById('supportForm');
-    const successBox = document.getElementById('successBox');
-    const submitBtn = document.getElementById('submitBtn');
-
-    form.addEventListener('submit', async function(e) {
-      e.preventDefault();
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Надсилання...';
-
-      const formData = new FormData(form);
-
-      try {
-        const response = await fetch('https://formsubmit.co', {
-          method: 'POST',
-          headers: {
-            'Accept': 'application/json'
-          },
-          body: formData
-        });
-        const result = await response.json();
-        if (result.success === "true" || result.success === true) {
-          successBox.style.display = 'block';
-          form.reset();
-        } else {
-          alert('Помилка надсилання. Спробуйте ще раз або напишіть на diwayapp@gmail.com');
-        }
-      } catch (error) {
-        alert('Помилка мережі. Напишіть нам напряму на diwayapp@gmail.com');
-      } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Надіслати повідомлення';
-      }
-    });
-  </script>
 </body>
 </html>
