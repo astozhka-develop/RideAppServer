@@ -924,3 +924,27 @@ server.on('error', (err) => {
     console.error("Інша системна помилка сервера:", err.message);
   }
 });
+
+
+app.post('/api/support', express.json(), async (req, res) => {
+  try {
+    const { name, contact, message } = req.body;
+    if (!name || !contact || !message) {
+      return res.status(400).json({ success: false, error: 'Заповніть усі поля' });
+    }
+
+    const { error } = await supabase
+      .from('support_tickets')
+      .insert([{ name, contact, message }]);
+
+    if (error) {
+      console.error('Supabase support insert error:', error);
+      return res.status(500).json({ success: false });
+    }
+
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('Support route error:', err);
+    return res.status(500).json({ success: false });
+  }
+});
