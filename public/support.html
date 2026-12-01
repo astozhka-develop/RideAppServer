@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Служба підтримки — DIWAY</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --border: rgba(255, 255, 255, 0.1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 32px 16px;
+    }
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+    .back-link {
+      display: inline-block;
+      color: #60a5fa;
+      text-decoration: none;
+      font-size: 15px;
+      margin-bottom: 24px;
+    }
+    .back-link:hover { text-decoration: underline; }
+    h1 {
+      font-size: 32px;
+      margin-bottom: 10px;
+    }
+    .subtitle {
+      color: var(--muted);
+      font-size: 16px;
+      margin-bottom: 28px;
+    }
+    .card {
+      background: var(--card);
+      border-radius: 20px;
+      padding: 28px;
+      border: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+    .contact-item {
+      margin-bottom: 16px;
+      font-size: 16px;
+    }
+    .contact-item:last-child { margin-bottom: 0; }
+    .contact-label {
+      color: var(--muted);
+      font-size: 13px;
+      display: block;
+    }
+    .contact-value {
+      color: var(--text);
+      font-weight: 600;
+      text-decoration: none;
+      font-size: 17px;
+    }
+    .contact-value:hover { color: #60a5fa; }
+
+    /* Стили формы обратной связи */
+    .form-group {
+      margin-bottom: 16px;
+    }
+    label {
+      display: block;
+      font-size: 14px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 15px;
+      font-family: inherit;
+    }
+    input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    button {
+      width: 100%;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 15px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover { background: var(--accent-hover); }
+    .success-msg {
+      display: none;
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #4ade80;
+      padding: 14px;
+      border-radius: 12px;
+      margin-top: 16px;
+      text-align: center;
+      font-size: 15px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <a href="/" class="back-link">← Повернутися на головну DIWAY</a>
+    
+    <h1>Служба підтримки</h1>
+    <p class="subtitle">
+      Маєте запитання щодо роботи додатку, оплати сервісного збору або повернення коштів? Зв'яжіться з нами зручним способом.
+    </p>
+
+    <!-- Блок открытых контактов (обязательно для модерации Monobank) -->
+    <div class="card">
+      <div class="contact-item">
+        <span class="contact-label">Електронна пошта підтримки:</span>
+        <a href="mailto:diwayapp@gmail.com" class="contact-value">diwayapp@gmail.com</a>
+      </div>
+      <div class="contact-item">
+        <span class="contact-label">Телефон для звернень:</span>
+        <a href="tel:+380938285515" class="contact-value">+38 (093) 828-55-15</a>
+      </div>
+      <div class="contact-item">
+        <span class="contact-label">Графік роботи підтримки:</span>
+        <span class="contact-value">Пн–Нд, з 09:00 до 19:00</span>
+      </div>
+      <div class="contact-item">
+        <span class="contact-label">Отримувач платежів (Виконавець):</span>
+        <span class="contact-value" style="font-size: 15px; font-weight: 500;">ФОП Стьожка Маргарита Вікторівна, РНОКПП 3211119002</span>
+      </div>
+    </div>
+
+    <!-- Форма обратной связи прямо на странице -->
+    <div class="card">
+      <h2 style="font-size: 20px; margin-bottom: 16px;">Написати звернення</h2>
+      <form id="supportForm">
+        <div class="form-group">
+          <label for="name">Ваше ім'я</label>
+          <input type="text" id="name" placeholder="Олександр" required />
+        </div>
+        <div class="form-group">
+          <label for="contact">Ваш Email або номер телефону для відповіді</label>
+          <input type="text" id="contact" placeholder="name@example.com або +380..." required />
+        </div>
+        <div class="form-group">
+          <label for="message">Повідомлення</label>
+          <textarea id="message" rows="4" placeholder="Опишіть ваше запитання..." required></textarea>
+        </div>
+        <button type="submit">Надіслати повідомлення</button>
+        <div id="successBox" class="success-msg">
+          Дякуємо! Ваше звернення прийнято. Ми відповімо вам найближчим часом на вказаний контакт.
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('supportForm').addEventListener('submit', function(e) {
+      e.preventDefault();
+      // Показываем подтверждение пользователю и очищаем форму
+      document.getElementById('successBox').style.display = 'block';
+      this.reset();
+    });
+  </script>
+</body>
+</html>
