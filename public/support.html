@@ -138,26 +138,67 @@
       </div>
     </div>
 
-    <!-- Форма обратной связи (FormSubmit.co с латинскими именами полей) -->
+       <!-- Форма обратной связи через ваш сервер DIWAY -->
     <div class="card">
       <h2 style="font-size: 20px; margin-bottom: 16px;">Написати звернення</h2>
-            <form action="https://formsubmit.co" method="POST">
+      <form id="supportForm">
         <div class="form-group">
           <label for="name">Ваше ім'я</label>
           <input type="text" id="name" name="name" placeholder="Олександр" required />
         </div>
         <div class="form-group">
-          <label for="email">Ваш Email для відповіді</label>
-          <input type="email" id="email" name="email" placeholder="name@example.com" required />
+          <label for="contact">Ваш Email або номер телефону для відповіді</label>
+          <input type="text" id="contact" name="contact" placeholder="name@example.com або +380..." required />
         </div>
         <div class="form-group">
           <label for="message">Повідомлення</label>
           <textarea id="message" name="message" rows="4" placeholder="Опишіть ваше запитання..." required></textarea>
         </div>
-        <button type="submit">Надіслати повідомлення</button>
+        <button type="submit" id="submitBtn">Надіслати повідомлення</button>
+        <div id="successBox" style="display: none; background: rgba(34, 197, 94, 0.15); border: 1px solid rgba(34, 197, 94, 0.4); color: #4ade80; padding: 14px; border-radius: 12px; margin-top: 16px; text-align: center; font-size: 15px;">
+          Дякуємо! Ваше звернення прийнято. Ми відповімо вам найближчим часом.
+        </div>
       </form>
-
     </div>
   </div>
+
+  <script>
+    const form = document.getElementById('supportForm');
+    const successBox = document.getElementById('successBox');
+    const submitBtn = document.getElementById('submitBtn');
+
+    form.addEventListener('submit', async function(e) {
+      e.preventDefault();
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Надсилання...';
+
+      const payload = {
+        name: document.getElementById('name').value,
+        contact: document.getElementById('contact').value,
+        message: document.getElementById('message').value
+      };
+
+      try {
+        const response = await fetch('/api/support', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+
+        if (result.success) {
+          successBox.style.display = 'block';
+          form.reset();
+        } else {
+          alert('Помилка надсилання. Напишіть нам напряму на diwayapp@gmail.com');
+        }
+      } catch (err) {
+        alert('Помилка з\'єднання. Напишіть нам напряму на diwayapp@gmail.com');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Надіслати повідомлення';
+      }
+    });
+  </script>
 </body>
 </html>
