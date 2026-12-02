@@ -7,7 +7,16 @@ const bcrypt = require('bcryptjs');
 const { Pool } = require('pg');
 const path = require('path');
 const app = express();
-app.use(bodyParser.json());
+
+app.use(bodyParser.json({
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
+
+
+
+
 app.use(cors());
 app.use(express.urlencoded({ extended: true }));
 // 🔥 ДОБАВЛЕНО ТОЧЕЧНО: Раздача папки public для сайта-лендинга
@@ -772,71 +781,122 @@ app.post('/api/admin/manual-subscription', async (req, res) => {
 
 
 
-
 // ==========================================
-// 💳 БЛОК ИМИТАЦИИ ОПЛАТЫ MONOBANK (MONO PAY)
+// 💳 БОЕВОЙ БЛОК ОПЛАТЫ MONOBANK (PLATA BY MONO)
 // ==========================================
+const crypto = require('crypto');
+let cachedMonoPubKey = null;
 
+async function getMonoPublicKey() {
+  if (cachedMonoPubKey) return cachedMonoPubKey;
+  const response = await fetch('https://api.monobank.ua/api/merchant/pubkey', {
+    headers: { 'X-Token': process.env.MONO_TOKEN }
+  });
+  const data = await response.json();
+  cachedMonoPubKey = Buffer.from(data.key, 'base64').toString('utf-8');
+  return cachedMonoPubKey;
+}
+
+// 1. Создание реального инвойса на 150 грн (вызывается из Android-приложения)
 app.post('/api/payment/create-invoice', async (req, res) => {
   try {
     const authHeader = req.headers['authorization'];
-    if (!authHeader) return res.json({ ok: false, error: 'Нет токена авторизации' });
-    
+    if (!authHeader) return res.json({ ok: false, error: 'Немає токена авторизації' });
+
     const parts = authHeader.split(' ');
-    // 🔥 ИСПРАВЛЕНО: Безопасное извлечение токена независимо от формата (Bearer или чистый)
     const token = parts.length > 1 ? parts[1] : parts[0];
     const decoded = jwt.verify(token, JWT_SECRET);
-    
-    const testPaymentUrl = `https://diway.onrender.com/payment/simulator?userId=${decoded.id}`;
-    res.json({ ok: true, paymentUrl: testPaymentUrl });
+
+    const reference = `diway_${decoded.id}_${Date.now()}`;
+
+    const monoResponse = await fetch('https://api.monobank.ua/api/merchant/invoice/create', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Token': process.env.MONO_TOKEN
+      },
+      body: JSON.stringify({
+        amount: 15000, // 150.00 грн в копейках
+        ccy: 980,      // UAH
+        merchantPaymInfo: {
+          reference: reference,
+          destination: 'Оплата інформаційно-диспетчерських послуг сервісу DIWAY (сервісний абонемент на 30 днів)',
+          basketOrder: [
+            {
+              name: 'Сервісний абонемент DIWAY (організація спільних поїздок, 30 днів)',
+              qty: 1,
+              sum: 15000,
+              code: '63.11',
+              unit: 'посл.'
+            }
+          ]
+        },
+        redirectUrl: 'https://diway.com.ua',
+       webHookUrl: 'https://diway.com.ua/api/payment/webhook'
+      })
+    });
+
+    const monoData = await monoResponse.json();
+
+    if (!monoResponse.ok || !monoData.pageUrl) {
+      console.error('Monobank create-invoice error:', monoData);
+      return res.json({ ok: false, error: monoData.errText || 'Помилка створення платежу Monobank' });
+    }
+
+    // Возвращаем ссылку на оплату в Android-приложение (формат ответа сохранен на 100%)
+    res.json({ ok: true, paymentUrl: monoData.pageUrl });
   } catch (err) {
     console.error('Invoice creation error:', err.message);
     res.json({ ok: false, error: 'Помилка платежу: ' + err.message });
   }
 });
 
-
-// 🚀 2. Веб-страница симулятора оплаты Monobank (Mono Pay)
-app.get('/payment/simulator', (req, res) => {
-  const userId = req.query.userId;
-  let html = '<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8">';
-  html += '<title>Monobank | Тестова Оплата</title><style>';
-  html += 'body{font-family:sans-serif;background-color:#FFF;margin:0;padding:20px;display:flex;justify-content:center;align-items:center;min-height:100vh;}';
-  html += '.card{max-width:400px;width:100%;border:2px solid #E0E0E0;padding:30px;border-radius:20px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,0.05);}';
-  html += 'h2{color:#FF1744;margin-bottom:10px;}';
-  html += '.price{font-size:32px;font-weight:bold;margin:20px 0;color:#212121;}';
-  html += 'button{width:100%;height:54px;background-color:#212121;color:#fff;border:none;border-radius:12px;font-size:16px;font-weight:bold;cursor:pointer;}';
-  html += '</style></head><body>';
-  html += '<div class="card"><h2>monobank | fono pay</h2><p>Тестова оплата підписки Diway</p>';
-  html += '<div class="price">150.00 ₴</div>';
-  html += '<form action="/api/payment/webhook-simulation" method="POST">';
-  html += '<input type="hidden" name="userId" value="' + userId + '">';
-  html += '<button type="submit">УСПІШНО СПЛАТИТИ 150 ГРН</button></form></div>';
-  html += '</body></html>';
-  res.send(html);
-});
-
-// 🚀 3. Симуляция Вебхука Monobank: Принимает успешную оплату и сдвигает подписку на 30 дней в Supabase
-// 🚀 ОБНОВЛЕННЫЙ ВЕБХУК: Автоматически продлевает подписку И разблокирует пользователя!
-app.post('/api/payment/webhook-simulation', express.urlencoded({ extended: true }), async (req, res) => {
+// 2. Боевой вебхук Monobank (принимает уведомление об оплате и продлевает подписку)
+app.post('/api/payment/webhook', async (req, res) => {
   try {
-    const { userId } = req.body;
-    if (!userId) return res.send('Помилка: Не вказано ID користувача');
+    const xSignBase64 = req.headers['x-sign'];
+    if (!xSignBase64 || !req.rawBody) {
+      return res.status(400).send('Missing signature');
+    }
 
-    // 🔥 ИСПРАВЛЕНО: Одновременно сдвигаем подписку на 30 дней И включаем is_verified = true, чтобы снять блок!
-    await pool.query(
-      `UPDATE users 
-       SET subscription_expires_at = NOW() + INTERVAL '30 days',
-           is_verified = true 
-       WHERE id = $1`,
-      [parseInt(userId)]
-    );
+    // Проверяем цифровую подпись ECDSA от Monobank
+    const pubKey = await getMonoPublicKey();
+    const verify = crypto.createVerify('SHA256');
+    verify.update(req.rawBody);
+    verify.end();
 
-    res.send('<!DOCTYPE html><html lang="uk"><body style="font-family:sans-serif;text-align:center;padding-top:50px;"><h1 style="color:#10B981;">🟢 Оплата успішна!</h1><p>Підписку Diway активовано на 30 днів, аккаунт верифіковано. Можете повернутися в додаток.</p></body></html>');
+    const isValid = verify.verify(pubKey, Buffer.from(xSignBase64, 'base64'));
+    if (!isValid) {
+      console.error('❌ Невірний підпис вебхука Monobank!');
+      return res.status(403).send('Invalid signature');
+    }
+
+    const { invoiceId, status, reference } = req.body;
+    console.log(`💳 Вебхук Monobank: invoice=${invoiceId}, status=${status}, ref=${reference}`);
+
+    if (status === 'success' && reference) {
+      const userId = parseInt(reference.split('_')[1], 10);
+
+      if (userId) {
+        // Продлеваем подписку на 30 дней и подтверждаем аккаунт
+        await pool.query(
+          `UPDATE users 
+           SET subscription_expires_at = NOW() + INTERVAL '30 days',
+               is_verified = true 
+           WHERE id = $1`,
+          [userId]
+        );
+        console.log(`✅ Підписку DIWAY успішно активовано для userId=${userId}`);
+      }
+    }
+
+    return res.status(200).send('OK');
   } catch (err) {
-    res.send('Помилка обробки платежу: ' + err.message);
+    console.error('Webhook processing error:', err.message);
+    return res.status(500).send('Server Error');
   }
 });
+
 
 
 // ==========================================
