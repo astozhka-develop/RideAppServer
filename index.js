@@ -461,7 +461,17 @@ app.get('/astaff', (req, res) => {
   html += '<div class="form-group"><label>Код безпеки (2FA)</label><input type="text" id="adminCode" placeholder="777999" maxlength="6" style="text-align:center;font-weight:bold;"></div>';
   html += '<button onclick="loginAdmin()">ПІДТВЕРДИТИ ВХІД</button></div>';
   
-  html += '<div class="dashboard-container" id="dashboardBlock"><h2>Панель Адміністратора Diway</h2>';
+
+
+  html += '<div class="dashboard-container" id="dashboardBlock">';
+  html += '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px;">';
+  html += '  <h2 style="margin:0;">Панель Адміністратора Diway</h2>';
+  html += '  <a href="/tax-accounting" style="background-color:#10B981; color:#FFF; padding:10px 18px; border-radius:10px; text-decoration:none; font-weight:bold; font-size:14px;">📊 Податковий облік &rarr;</a>';
+  html += '</div>';
+
+
+
+  
     // 🔥 ДОБАВЛЕНО ТОЧЕЧНО: Окна живой статистики уникальных устройств
   html += '<div style="display:flex; gap:20px; margin-bottom:24px;">';
   html += '  <div style="flex:1; background:#0D47A1; color:#FFF; padding:20px; border-radius:16px; text-align:center; box-shadow:0 8px 20px rgba(13,71,161,0.05);">';
@@ -874,21 +884,31 @@ app.post('/api/payment/webhook', async (req, res) => {
     const { invoiceId, status, reference } = req.body;
     console.log(`💳 Вебхук Monobank: invoice=${invoiceId}, status=${status}, ref=${reference}`);
 
-    if (status === 'success' && reference) {
+       if (status === 'success' && reference) {
       const userId = parseInt(reference.split('_')[1], 10);
 
       if (userId) {
-        // Продлеваем подписку на 30 дней и подтверждаем аккаунт
+        // 1. Продлеваем подписку на 30 дней
         await pool.query(
           `UPDATE users 
-           SET subscription_expires_at = NOW() + INTERVAL '30 days',
+           SET subscription_expires_at = GREATEST(COALESCE(subscription_expires_at, NOW()), NOW()) + INTERVAL '30 days',
                is_verified = true 
            WHERE id = $1`,
           [userId]
         );
-        console.log(`✅ Підписку DIWAY успішно активовано для userId=${userId}`);
+
+        // 2. Записываем платёж в таблицу payment_history
+        await pool.query(
+          `INSERT INTO payment_history (user_id, amount, invoice_id, status) 
+           VALUES ($1, $2, $3, 'success') 
+           ON CONFLICT (invoice_id) DO NOTHING`,
+          [userId, 150.00, invoiceId]
+        );
+
+        console.log(`✅ Підписку DIWAY активовано та записано в payment_history для userId=${userId}`);
       }
     }
+
 
     return res.status(200).send('OK');
   } catch (err) {
@@ -920,6 +940,272 @@ app.post('/api/support', async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+
+
+// ==========================================
+// 📊 БЛОК ПОДАТКОВОГО ОБЛІКУ ТА ФІНАНСОВОЇ ЗВІТНОСТІ
+// ==========================================
+
+app.get('/api/admin/tax-report', async (req, res) => {
+  try {
+    const authHeader = req.headers['authorization'];
+    if (!authHeader) return res.json({ ok: false, error: 'Немає токена' });
+    
+    const token = authHeader.split(' ')[1] || authHeader;
+    const decoded = jwt.verify(token, JWT_SECRET);
+    if (!decoded.isAdmin) return res.json({ ok: false, error: 'Доступ заборонено' });
+
+    const { startDate, endDate } = req.query;
+    let query = `
+      SELECT p.id, p.invoice_id, p.amount AS amount_uah, p.created_at, u.name, u.phone 
+      FROM payment_history p 
+      LEFT JOIN users u ON p.user_id = u.id 
+      WHERE p.status = 'success'
+    `;
+    const params = [];
+
+    if (startDate && endDate) {
+      query += ` AND p.created_at >= $1::date AND p.created_at < ($2::date + INTERVAL '1 day')`;
+      params.push(startDate, endDate);
+    }
+
+    query += ` ORDER BY p.created_at DESC`;
+    const result = await pool.query(query, params);
+
+    const totalRevenue = result.rows.reduce((sum, row) => sum + parseFloat(row.amount_uah || 0), 0);
+
+    res.json({
+      ok: true,
+      totalCount: result.rows.length,
+      totalRevenue: totalRevenue,
+      payments: result.rows
+    });
+  } catch (err) {
+    res.json({ ok: false, error: err.message });
+  }
+});
+
+
+app.get('/tax-accounting', (req, res) => {
+  const html = `<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Податковий облік ФОП — DIWAY</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+ <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-[#0B0F19] text-slate-200 antialiased p-4 md:p-8">
+
+  <div id="authBlock" class="max-w-md mx-auto mt-16 bg-slate-900/80 p-8 rounded-2xl border border-slate-800 shadow-2xl">
+    <h2 class="text-2xl font-bold text-white text-center mb-6">Податковий кабінет DIWAY</h2>
+    <div class="mb-4">
+      <label class="block text-xs text-slate-400 mb-2 uppercase">Телефон адміністратора</label>
+      <input type="text" id="adminPhone" placeholder="+380..." class="w-full h-12 px-4 rounded-xl bg-slate-800 border border-slate-700 text-white">
+    </div>
+    <div class="mb-6">
+      <label class="block text-xs text-slate-400 mb-2 uppercase">2FA Код</label>
+      <input type="password" id="adminCode" placeholder="777999" maxlength="6" class="w-full h-12 px-4 rounded-xl bg-slate-800 border border-slate-700 text-white text-center tracking-widest font-bold">
+    </div>
+    <button onclick="loginTax()" class="w-full h-12 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-xl transition">УВІЙТИ В ОБЛІК</button>
+  </div>
+
+  <div id="taxDashboard" class="max-w-5xl mx-auto hidden">
+    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8 border-b border-slate-800 pb-6">
+      <div>
+        <h1 class="text-3xl font-extrabold text-white">Книга обліку доходів та податків</h1>
+        <p class="text-slate-400 text-sm mt-1">Автоматичний розрахунок по зарахуваннях plata by mono</p>
+      </div>
+      <a href="/astaff" class="text-sm text-blue-400 hover:underline">&larr; Повернутися в Admin-панель</a>
+    </div>
+
+    <div class="grid md:grid-cols-4 gap-4 bg-slate-900/60 p-6 rounded-2xl border border-slate-800 mb-8">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Початок періоду</label>
+        <input type="date" id="startDate" class="w-full h-11 px-3 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Кінець періоду</label>
+        <input type="date" id="endDate" class="w-full h-11 px-3 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1">Система оподаткування</label>
+        <select id="fopGroup" onchange="recalculateTaxes()" class="w-full h-11 px-3 rounded-lg bg-slate-800 border border-slate-700 text-white text-sm">
+          <option value="3">ФОП 3 група (5% ЄП + 1% ВЗ)</option>
+          <option value="2">ФОП 2 група (фіксована ставка)</option>
+        </select>
+      </div>
+      <div class="flex items-end">
+        <button onclick="loadTaxReport()" class="w-full h-11 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg transition text-sm">СФОРМУВАТИ ЗВІТ</button>
+      </div>
+    </div>
+
+    <div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800">
+        <div class="text-xs text-slate-400 uppercase font-semibold">Валовий дохід (Оборот)</div>
+        <div id="valGross" class="text-3xl font-black text-white mt-2">0.00 ₴</div>
+        <div id="valCount" class="text-xs text-blue-400 mt-1">0 транзакцій</div>
+      </div>
+
+      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800">
+        <div class="text-xs text-slate-400 uppercase font-semibold">Комісія еквайрингу (1.3%)</div>
+        <div id="valMonoFee" class="text-3xl font-black text-amber-400 mt-2">0.00 ₴</div>
+        <div class="text-xs text-slate-500 mt-1">На рахунок надійде: <span id="valNetBank" class="text-slate-300">0 ₴</span></div>
+      </div>
+
+      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800">
+        <div class="text-xs text-slate-400 uppercase font-semibold">Єдиний податок (ЄП)</div>
+        <div id="valSingleTax" class="text-3xl font-black text-rose-400 mt-2">0.00 ₴</div>
+        <div id="valSingleTaxDesc" class="text-xs text-slate-500 mt-1">5% від валового доходу</div>
+      </div>
+
+      <div class="bg-slate-900/80 p-5 rounded-2xl border border-slate-800">
+        <div class="text-xs text-slate-400 uppercase font-semibold">Військовий збір (ВЗ)</div>
+        <div id="valMilitaryTax" class="text-3xl font-black text-rose-400 mt-2">0.00 ₴</div>
+        <div id="valMilitaryTaxDesc" class="text-xs text-slate-500 mt-1">1% від валового доходу</div>
+      </div>
+    </div>
+
+    <div class="flex flex-col sm:flex-row justify-between items-center bg-gradient-to-r from-blue-900/40 to-indigo-900/40 p-6 rounded-2xl border border-blue-500/20 mb-8 gap-4">
+      <div>
+        <span class="text-sm text-slate-300">Чистий залишок після податків та комісії банку (без ЄСВ):</span>
+        <div id="valCleanProfit" class="text-3xl font-black text-emerald-400 mt-1">0.00 ₴</div>
+      </div>
+      <button onclick="exportCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 px-6 rounded-xl text-sm transition">
+        📥 Завантажити реєстр (.CSV для Excel)
+      </button>
+    </div>
+
+    <div class="bg-slate-900/60 rounded-2xl border border-slate-800 overflow-hidden">
+      <div class="p-4 border-b border-slate-800 font-bold text-white">Деталізація зарахувань</div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="bg-slate-800/50 text-slate-400 text-xs uppercase">
+            <tr>
+              <th class="p-4">Дата та час</th>
+              <th class="p-4">ID Інвойсу (Mono)</th>
+              <th class="p-4">Користувач</th>
+              <th class="p-4 text-right">Сума (Валовий дохід)</th>
+            </tr>
+          </thead>
+          <tbody id="paymentsTableBody" class="divide-y divide-slate-800 text-slate-300">
+            <tr><td colspan="4" class="p-6 text-center text-slate-500">Завантаження даних...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let taxToken = "";
+    let currentPayments = [];
+    let currentGross = 0;
+
+    const now = new Date();
+    document.getElementById('startDate').value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
+    document.getElementById('endDate').value = now.toISOString().split('T')[0];
+
+    async function loginTax() {
+      const phone = document.getElementById('adminPhone').value.trim();
+      const code = document.getElementById('adminCode').value.trim();
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, code })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        taxToken = data.token;
+        document.getElementById('authBlock').classList.add('hidden');
+        document.getElementById('taxDashboard').classList.remove('hidden');
+        loadTaxReport();
+      } else {
+        alert(data.error || 'Помилка входу');
+      }
+    }
+
+    async function loadTaxReport() {
+      const start = document.getElementById('startDate').value;
+      const end = document.getElementById('endDate').value;
+      const res = await fetch('/api/admin/tax-report?startDate=' + start + '&endDate=' + end, {
+        headers: { 'Authorization': 'Bearer ' + taxToken }
+      });
+      const data = await res.json();
+      if (!data.ok) return alert(data.error);
+
+      currentPayments = data.payments;
+      currentGross = data.totalRevenue;
+      document.getElementById('valCount').innerText = data.totalCount + ' успішних оплат';
+
+      const tbody = document.getElementById('paymentsTableBody');
+      if (currentPayments.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="p-6 text-center text-slate-500">За обраний період платежів не знайдено.</td></tr>';
+      } else {
+        tbody.innerHTML = currentPayments.map(function(p) {
+          return '<tr class="hover:bg-slate-800/30">' +
+            '<td class="p-4">' + new Date(p.created_at).toLocaleString('uk-UA') + '</td>' +
+            '<td class="p-4 font-mono text-xs text-slate-400">' + (p.invoice_id || '-') + '</td>' +
+            '<td class="p-4">' + (p.name || 'Видалений') + ' (' + (p.phone || '-') + ')</td>' +
+            '<td class="p-4 text-right font-bold text-emerald-400">' + parseFloat(p.amount_uah).toFixed(2) + ' ₴</td>' +
+          '</tr>';
+        }).join('');
+      }
+      recalculateTaxes();
+    }
+
+    function recalculateTaxes() {
+      const group = document.getElementById('fopGroup').value;
+      const monoFee = currentGross * 0.013;
+      const netBank = currentGross - monoFee;
+
+      let singleTax = 0;
+      let militaryTax = 0;
+
+      if (group === '3') {
+        singleTax = currentGross * 0.05;
+        militaryTax = currentGross * 0.01;
+        document.getElementById('valSingleTaxDesc').innerText = '5% від валового доходу';
+        document.getElementById('valMilitaryTaxDesc').innerText = '1% від валового доходу';
+      } else {
+        singleTax = 1729.40;
+        militaryTax = 864.70;
+        document.getElementById('valSingleTaxDesc').innerText = 'Фіксована ставка (20% МЗП / міс)';
+        document.getElementById('valMilitaryTaxDesc').innerText = 'Фіксована ставка (10% МЗП / міс)';
+      }
+
+      const cleanProfit = netBank - singleTax - militaryTax;
+
+      document.getElementById('valGross').innerText = currentGross.toFixed(2) + ' ₴';
+      document.getElementById('valMonoFee').innerText = '-' + monoFee.toFixed(2) + ' ₴';
+      document.getElementById('valNetBank').innerText = netBank.toFixed(2) + ' ₴';
+      document.getElementById('valSingleTax').innerText = singleTax.toFixed(2) + ' ₴';
+
+document.getElementById('valMilitaryTax').innerText = militaryTax.toFixed(2) + ' ₴';
+document.getElementById('valCleanProfit').innerText = cleanProfit.toFixed(2) + ' ₴';
+}
+
+
+    function exportCSV() {
+      if (currentPayments.length === 0) return alert('Немає даних для експорту');
+      const nl = String.fromCharCode(10);
+      let csv = '\\uFEFFДата;ID Інвойсу;Клієнт;Телефон;Сума (грн)' + nl;
+      currentPayments.forEach(function(p) {
+        csv += new Date(p.created_at).toLocaleString('uk-UA') + ';' + (p.invoice_id || '') + ';' + (p.name || '') + ';' + (p.phone || '') + ';' + p.amount_uah + nl;
+      });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'diway_tax_report_' + document.getElementById('startDate').value + '.csv';
+      link.click();
+    }
+  <\/script>
+</body>
+</html>`;
+  res.send(html);
+});
+
+
 
 
 
