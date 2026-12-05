@@ -830,10 +830,10 @@ app.post('/api/payment/create-invoice', async (req, res) => {
         ccy: 980,      // UAH
         merchantPaymInfo: {
           reference: reference,
-          destination: 'Оплата інформаційно-диспетчерських послуг сервісу DIWAY (сервісний абонемент на 30 днів)',
+          destination: 'Оплата сервісного збору сервісу DIWAY (сервісний збір на 30 днів)',
           basketOrder: [
             {
-              name: 'Сервісний абонемент DIWAY (організація спільних поїздок, 30 днів)',
+              name: 'Сервісний збір сервісу DIWAY (організація спільних поїздок, 30 днів)',
               qty: 1,
               sum: 15000,
               code: '63.11',
